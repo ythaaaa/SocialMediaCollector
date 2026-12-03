@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$GalleryDlSource,
     [string]$BuildRoot = '',
-    [string]$DistRoot = ''
+    [string]$DistRoot = '',
+    [string]$PythonPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,7 +12,11 @@ Set-Location $projectRoot
 
 $expectedCommit = '8b9a56d6b1a53bc13a80894625fd58b24de3063a'
 $expectedVersion = '1.32.14'
-$python = Join-Path $projectRoot '.venv\Scripts\python.exe'
+$python = if ($PythonPath) {
+    [IO.Path]::GetFullPath($PythonPath)
+} else {
+    Join-Path $projectRoot '.venv\Scripts\python.exe'
+}
 $entryPoint = Join-Path $projectRoot 'src\adapters\gallerydl_helper_entry.py'
 $requirements = Join-Path $PSScriptRoot 'gallerydl_helper_runtime_requirements.txt'
 $assets = Join-Path $projectRoot 'assets'
@@ -26,6 +31,12 @@ foreach ($required in @($python, $entryPoint, $requirements, $assets)) {
     if (-not (Test-Path -LiteralPath $required)) {
         throw "缺少 helper 构建输入：$required"
     }
+}
+$sslModule = & $python -c "import ssl; print(ssl.__file__)"
+if ($LASTEXITCODE -ne 0 -or -not $sslModule) { throw '无法解析 Python SSL 模块路径' }
+$sslSource = Get-Content -LiteralPath $sslModule -Raw
+if ($sslSource.Contains('codex-rejected-cas.pem')) {
+    throw '当前 Python SSL 模块包含本机专用 CA policy 修改。请使用未修改的官方 CPython 3.12 构建 helper，避免将构建机的信任策略嵌入应用。'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $sourcePath '.git') -PathType Container)) {
     throw "gallery-dl source 必须是 Git checkout：$sourcePath"
